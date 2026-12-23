@@ -1,0 +1,13 @@
+services:
+  hmp-bot:
+    build: .
+    container_name: hmp-query
+    restart: unless-stopped
+    env_file:
+      - .env
+    # SnowLuma 通常也跑在同一台宿主机上，host 网络能直接访问 127.0.0.1:3001。
+    # 如果 SnowLuma 在另一个 Docker 网络里，请改成 bridge 网络并把
+    # ONEBOT_WS_URL 写成 ws://snowluma:3001。
+    network_mode: host
+    volumes:
+      - ./data:/app/data

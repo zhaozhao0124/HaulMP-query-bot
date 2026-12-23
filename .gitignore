@@ -1,0 +1,34 @@
+# --- 本地机密配置（OneBot Token、机器人 QQ、API Key 等）---
+.env
+.env.*
+!.env.example
+
+# --- 运行时数据：HMP ID 映射、玩家名、每日里程、在线记录 ---
+/data/
+/备份/
+/backups/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# --- 测试、检查与缓存 ---
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# --- 日志、临时文件与编辑器 ---
+*.log
+*.tmp
+*.bak
+*~
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

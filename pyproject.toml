@@ -1,0 +1,14 @@
+[project]
+name = "haulmp-query"
+version = "2.0.0"
+description = "HaulMP-only QQ text query bot for SnowLuma (OneBot v11)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+haulmp-query = "hmp_bot.cli:main"
+haulmp-query-api = "hmp_bot.server:main"
+
+[tool.ruff]
+line-length = 120
