@@ -1,4 +1,4 @@
-# HaulMP 查询 · QQ 文字机器人
+# HaulMP 查询 · QQ 机器人
 
 只查 **HaulMP**，不查 TruckersMP。群里直接发：
 
