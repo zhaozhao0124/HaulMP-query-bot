@@ -8,17 +8,16 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-import unicodedata
 from urllib.parse import quote
 
 from ..http import HttpError, aget_json, aget_text
 from ..models import HaulMpProfile, PlayerNotFound, ProviderError
+from ..names import name_key
 from ..timeutil import parse_dt
 
 FORUM = "https://forum.haulmp.com/api/forum"
 VTC = "https://vtc.haulmp.com/api"
 LIVE = "https://map.haulmp.com/api/live"
-TAG_RE = re.compile(r"^(\[[^\]]+\]\s*)+")
 
 ROLE_ZH = {
     "director": "董事",
@@ -50,14 +49,6 @@ def _zh(value: str) -> str:
     return ROLE_ZH.get(key, value or "玩家")
 
 
-def _name_key(value: str) -> str:
-    """Normalize a player name for tolerant in-game/forum matching."""
-    text = TAG_RE.sub("", str(value or "")).casefold()
-    text = unicodedata.normalize("NFKD", text)
-    text = "".join(ch for ch in text if not unicodedata.combining(ch))
-    return re.sub(r"[^a-z0-9\u4e00-\u9fff]+", "", text)
-
-
 class HaulMpProvider:
     name = "HaulMP"
 
@@ -65,6 +56,8 @@ class HaulMpProvider:
         self.timeout = timeout
         self._live_at = 0.0
         self._live_rows: list[tuple[str, dict]] | None = None
+        self._live_complete = False
+        self._live_lock = asyncio.Lock()
         self._raw_cache: dict[str, dict] = {}
         self._geo_cache: dict[tuple[int, int], tuple[str, str, float]] = {}
 
@@ -107,9 +100,8 @@ class HaulMpProvider:
             company_tag=str(company.get("tag") or ""),
             km=float(member["km"]) if member.get("km") is not None else None,
             deliveries=int(member.get("deliveries") or 0),
-            # Do not use forum lastSeen here; GamePresence fills the game time.
+            # 上次在线只能来自游戏在线记录，绝不能用论坛 lastSeen / lastActive。
             last_online=None,
-            online=bool(member.get("online")),
             supporter=int(member.get("supporter") or 0),
         )
 
@@ -162,10 +154,21 @@ class HaulMpProvider:
         await asyncio.gather(*jobs, return_exceptions=True)
         return profile
 
-    async def _fill_game(self, profile: HaulMpProfile) -> None:
-        """Match the name on all HaulMP servers and resolve its position."""
+    async def live_snapshot(self, *, force: bool = False) -> tuple[list[tuple[str, dict]], bool] | None:
+        """Return ``(rows, complete)`` from the live map with a short cache.
+
+        ``complete`` is false when one of the three server requests failed.  A
+        player missing from an incomplete snapshot must not be treated as
+        offline.
+        """
         now = time.monotonic()
-        if self._live_rows is None or now - self._live_at > 10:
+        if not force and self._live_rows is not None and now - self._live_at <= 10:
+            return self._live_rows, self._live_complete
+        async with self._live_lock:
+            now = time.monotonic()
+            if not force and self._live_rows is not None and now - self._live_at <= 10:
+                return self._live_rows, self._live_complete
+
             async def one(server: str, query: str):
                 data = await aget_json(
                     LIVE + query,
@@ -182,38 +185,47 @@ class HaulMpProvider:
                 return_exceptions=True,
             )
             rows: list[tuple[str, dict]] = []
-            any_ok = False
+            succeeded = 0
             for result in results:
                 if isinstance(result, Exception):
                     continue
-                any_ok = True
+                succeeded += 1
                 server, players = result
                 rows.extend((server, player) for player in players)
-            if not any_ok:
-                profile.game_online = None
-                return
+            if succeeded == 0:
+                return None
             self._live_rows = rows
-            self._live_at = now
+            self._live_at = time.monotonic()
+            self._live_complete = succeeded == len(results)
+            return rows, self._live_complete
 
+    async def _fill_game(self, profile: HaulMpProfile) -> None:
+        """Match the name on all HaulMP servers and resolve its position."""
+        snapshot = await self.live_snapshot()
+        if snapshot is None:
+            profile.game_online = None
+            return
+        rows, complete = snapshot
         targets = {
-            _name_key(profile.name),
-            _name_key(profile.handle),
+            name_key(profile.name),
+            name_key(profile.handle),
         }
         targets = {target for target in targets if target and not target.isdigit()}
         # Exact normalized match only.  Fuzzy matching caused false "online"
         # results when two players had similar names.
-        for server, player in self._live_rows:
+        for server, player in rows:
             name = str(player.get("name") or "").strip()
             if not name:
                 continue
-            if _name_key(name) in targets:
+            if name_key(name) in targets:
                 profile.game_online = True
                 profile.server_name = server
                 city, country = await self._resolve_city(player.get("x"), player.get("z"))
                 profile.location_city = city
                 profile.location_country = country
                 return
-        profile.game_online = False
+        # A failed server request means we cannot prove the player is offline.
+        profile.game_online = False if complete else None
 
     async def _resolve_city(self, x, z) -> tuple[str, str]:
         try:
@@ -241,10 +253,11 @@ class HaulMpProvider:
             pass
         return "", ""
 
-    async def _profile(self, key: str) -> dict | None:
-        cached = self._raw_cache.get(key.lower())
-        if cached:
-            return cached.get("member")
+    async def _profile(self, key: str, *, use_cache: bool = True) -> dict | None:
+        if use_cache:
+            cached = self._raw_cache.get(key.lower())
+            if cached:
+                return cached.get("member")
         try:
             data = await aget_json(
                 f"{FORUM}/u/{quote(key, safe='')}",
@@ -256,9 +269,31 @@ class HaulMpProvider:
                 return None
             raise ProviderError(f"HaulMP 请求失败: {exc}") from exc
         if isinstance(data, dict) and isinstance(data.get("member"), dict):
-            self._raw_cache[str(data["member"].get("handle") or key).lower()] = data
+            if use_cache:
+                self._raw_cache[str(data["member"].get("handle") or key).lower()] = data
             return data["member"]
         return None
+
+    async def fetch_total_km(self, key: str) -> tuple[str, float] | None:
+        """Fetch only the fresh cumulative total km for background baselines."""
+        key = (key or "").strip().lstrip("@")
+        if not key:
+            return None
+        member = await self._profile(key, use_cache=False)
+        if not member and key.isdigit():
+            handle = await self._handle_by_id(key)
+            if handle:
+                member = await self._profile(handle, use_cache=False)
+        if not member:
+            return None
+        handle = str(member.get("handle") or key).strip()
+        if not handle or member.get("km") is None:
+            return None
+        try:
+            km = float(member["km"])
+        except (TypeError, ValueError):
+            return None
+        return handle, km
 
     async def _raw_profile(self, handle: str) -> dict | None:
         cached = self._raw_cache.get(handle.lower())
@@ -311,7 +346,7 @@ class HaulMpProvider:
         if not isinstance(members, list):
             return None
         target = key.casefold().strip()
-        target_key = _name_key(key)
+        target_key = name_key(key)
         partial = []
         for member in members:
             if not isinstance(member, dict):
@@ -320,7 +355,7 @@ class HaulMpProvider:
             display = str(member.get("displayName") or "")
             if handle.casefold() == target or display.casefold() == target:
                 return member
-            display_key = _name_key(display)
+            display_key = name_key(display)
             if target_key and display_key == target_key:
                 return member
             if len(target_key) >= 5 and (target_key in display_key or display_key in target_key):
@@ -350,6 +385,4 @@ class HaulMpProvider:
             profile.vtc_role = _zh(str(row.get("role") or ""))
             if profile.km is None and row.get("kmTotal") is not None:
                 profile.km = float(row["kmTotal"])
-            if profile.last_online is None and row.get("lastDrive"):
-                profile.last_online = parse_dt(row["lastDrive"])
             return

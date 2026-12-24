@@ -26,7 +26,6 @@ class HaulMpProfile:
     hours: float | None = None
     deliveries: int = 0
     last_online: datetime | None = None
-    online: bool = False
     game_online: bool | None = None
     server_name: str = ""
     location_city: str = ""

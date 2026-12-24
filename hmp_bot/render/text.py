@@ -52,8 +52,7 @@ def render_text(profile: HaulMpProfile, tz_name: str = "Asia/Shanghai") -> str:
         register = f"{register}（{days}）"
 
     last_seen = relative(profile.last_online, tz_name) or "暂无公开数据"
-    # HaulMP's public profile has no "today" field.  The operator explicitly
-    # wants 0 km rather than a missing-data marker for this line.
+    # Today's km is the delta against the automatically recorded day baseline.
     today_km = profile.today_km if profile.today_km is not None else 0.0
     hours = f"{profile.hours:g} h" if profile.hours is not None else "暂无公开数据"
     driving = f"{profile.deliveries} 单 · {hours}" if profile.deliveries or profile.hours is not None else "暂无公开数据"
@@ -73,7 +72,6 @@ def render_text(profile: HaulMpProfile, tz_name: str = "Asia/Shanghai") -> str:
         ban_line,
         "🚫历史封禁：—",
         f"🟢在线状态：{_game_status(profile)}",
-        f"🟢在线状态：{'论坛在线' if profile.online else '论坛离线'}",
         f"🛜当前所在服务器：{_server(profile)}",
         f"🚻当前位置：{_location(profile)}",
         f"📶上次在线：{last_seen}",

@@ -1,16 +1,18 @@
-"""Estimate today's mileage from observed HaulMP total mileage.
+"""Estimate today's mileage from the profile's cumulative HaulMP total.
 
-HaulMP's public profile has no today field, so this keeps a tiny per-player
-baseline on disk:
+HaulMP's public profile exposes only the cumulative total (``member.km``), not
+a today field.  A background task refreshes known players' totals periodically
+and wakes shortly after local midnight, so the day-start total is recorded
+automatically instead of requiring a player to query before they start driving.
 
-* first observation of a day: today = 0
-* later observations the same day: today = current_total - baseline
-* if the player was last seen yesterday: baseline = yesterday's last total,
-  which captures the mileage driven since that observation.
+* a record for today keeps its baseline; today = current total - baseline
+* the first observation after midnight uses yesterday's last total as the new
+  baseline (precise when the bot was running near midnight)
+* with no recent record at all, the first observation starts today's baseline
+  at the current total
 
-This is an observation-based estimate, not a full telemetry record.  If the
-bot did not see the player near midnight, a small part of the day can be
-missing or counted at the start of the day.
+The result is a total-mileage delta (all km counted by HaulMP since the
+baseline), not just the ``km`` field of completed jobs.
 """
 
 from __future__ import annotations
@@ -48,10 +50,21 @@ class DailyMileage:
         except Exception as exc:
             log.debug("保存每日里程失败: %s", exc)
 
-    def update(self, handle: str, total_km: float | None, *, today: date | None = None) -> float:
+    def update(
+        self,
+        handle: str,
+        total_km: float | None,
+        *,
+        today: date | None = None,
+        at: datetime | None = None,
+    ) -> float:
         if total_km is None:
             return 0.0
-        today = today or datetime.now(tzinfo(self.tz_name)).date()
+        now = at or datetime.now(tzinfo(self.tz_name))
+        if now.tzinfo is None:
+            now = now.replace(tzinfo=tzinfo(self.tz_name))
+        now = now.astimezone(tzinfo(self.tz_name))
+        today = today or now.date()
         today_text = today.isoformat()
         yesterday_text = (today - timedelta(days=1)).isoformat()
         key = (handle or "").lower()
@@ -73,7 +86,7 @@ class DailyMileage:
             "date": today_text,
             "baseline": baseline,
             "last_total": float(total_km),
-            "last_at": datetime.now(tzinfo(self.tz_name)).isoformat(),
+            "last_at": now.isoformat(),
         }
         if len(self.data) > 100000:
             self.data = dict(list(self.data.items())[-80000:])

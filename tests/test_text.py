@@ -19,7 +19,6 @@ class TextTests(unittest.TestCase):
             km=44810,
             hours=58.6,
             last_online=datetime(2026, 12, 8, 15, 54, tzinfo=timezone.utc),
-            online=False,
         )
         text = render_text(profile)
         for key in (
@@ -37,7 +36,9 @@ class TextTests(unittest.TestCase):
         self.assertNotIn("支持者", text)
         self.assertNotIn("国家：", text)
         self.assertIn("🟢在线状态：游戏", text)
-        self.assertIn("🟢在线状态：论坛离线", text)
+        self.assertNotIn("论坛在线", text)
+        self.assertNotIn("论坛离线", text)
+        self.assertEqual(text.count("🟢在线状态："), 1)
         self.assertIn("🛜当前所在服务器：未找到玩家服务器", text)
         self.assertIn("🚻当前位置：未找到玩家位置", text)
         self.assertIn("🏁今日里程：0 km", text)

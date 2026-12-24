@@ -58,6 +58,7 @@ class Config:
     allow_groups: set[str] = field(default_factory=set)
     cooldown_seconds: float = 8.0
     cache_ttl: float = 300.0
+    presence_poll_seconds: float = 30.0
     request_timeout: float = 9.0
     data_dir: Path = Path("data")
     server_api_key: str = ""
@@ -80,6 +81,7 @@ class Config:
             allow_groups=set(_csv("ALLOW_GROUPS")),
             cooldown_seconds=_float("COOLDOWN_SECONDS", 8.0),
             cache_ttl=_float("CACHE_TTL", 300.0),
+            presence_poll_seconds=max(5.0, _float("PRESENCE_POLL_SECONDS", 30.0)),
             request_timeout=_float("REQUEST_TIMEOUT", 9.0),
             data_dir=Path(os.getenv("DATA_DIR", "data")),
             server_api_key=os.getenv("SERVER_API_KEY", "").strip(),

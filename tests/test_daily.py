@@ -1,6 +1,6 @@
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from hmp_bot.daily import DailyMileage
@@ -30,6 +30,17 @@ class DailyTests(unittest.TestCase):
     def test_reset_is_zero(self):
         self.store.update("kyyz", 1000, today=date(2026, 12, 9))
         self.assertEqual(self.store.update("kyyz", 50, today=date(2026, 12, 9)), 0)
+
+    def test_automatic_overnight_baseline(self):
+        tz = timezone.utc
+        before = datetime(2026, 12, 23, 23, 59, tzinfo=tz)
+        after = datetime(2026, 12, 24, 0, 1, tzinfo=tz)
+        self.assertEqual(self.store.update("kyyz", 100, at=before), 0)
+        self.assertEqual(self.store.update("kyyz", 120, at=before), 20)
+        # The periodically refreshed yesterday total becomes today's baseline.
+        self.assertEqual(self.store.update("kyyz", 150, at=after), 30)
+        self.assertEqual(self.store.data["kyyz"]["date"], "2026-12-24")
+        self.assertEqual(self.store.data["kyyz"]["baseline"], 120)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import time
+from datetime import datetime
 from pathlib import Path
 
 from .config import Config
@@ -13,6 +14,7 @@ from .daily import DailyMileage
 from .models import HaulMpProfile, PlayerNotFound
 from .presence import GamePresence
 from .providers import HaulMpProvider
+from .timeutil import tzinfo
 
 log = logging.getLogger(__name__)
 
@@ -65,6 +67,60 @@ class ProfileService:
     def normalize_key(key: str) -> str:
         return (key or "").strip().lstrip("@").lower()
 
+    def known_handles(self) -> list[str]:
+        """Players the bot has seen, used for the automatic mileage baseline."""
+        preferred: dict[str, str] = {}
+
+        def add(raw: str) -> None:
+            handle = str(raw or "").strip().lstrip("@")
+            if handle:
+                preferred.setdefault(handle.casefold(), handle)
+
+        for handle in self._id_map.values():
+            add(handle)
+        for handle in self.daily.data:
+            add(handle)
+        return list(preferred.values())
+
+    async def refresh_daily_baselines(self, *, at: datetime | None = None) -> int:
+        """Read fresh totals for known players so today's delta needs no query."""
+        handles = self.known_handles()
+        if not handles:
+            return 0
+        stamp = at or datetime.now(tzinfo(self.cfg.timezone))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=tzinfo(self.cfg.timezone))
+        gate = asyncio.Semaphore(2)
+        updated = 0
+
+        async def one(handle: str) -> None:
+            nonlocal updated
+            async with gate:
+                try:
+                    result = await self.provider.fetch_total_km(handle)
+                except Exception as exc:
+                    log.debug("刷新今日里程基线失败 %s: %s", handle, exc)
+                    return
+            if not result:
+                return
+            canonical, km = result
+            # Use the batch start time so a slow pre-midnight refresh still
+            # records the old day's last_total for every handle.
+            self.daily.update(canonical, km, at=stamp)
+            updated += 1
+
+        await asyncio.gather(*(one(handle) for handle in handles))
+        return updated
+
+    async def poll_game_presence(self) -> bool:
+        """Record every player currently shown by the live map as game-online."""
+        snapshot = await self.provider.live_snapshot(force=True)
+        if snapshot is None:
+            return False
+        rows, _complete = snapshot
+        self.presence.record_online_names(str(player.get("name") or "") for _, player in rows)
+        return True
+
     async def query(self, key: str, *, use_cache: bool = True) -> HaulMpProfile:
         self._prune_cache()
         raw = (key or "").strip().lstrip("@")
@@ -87,7 +143,10 @@ class ProfileService:
             async with self._semaphore:
                 profile = await self.provider.fetch(lookup)
             profile.today_km = self.daily.update(profile.handle, profile.km)
-            profile.last_online = self.presence.update(profile.handle, profile.game_online)
+            if profile.game_online is True:
+                profile.last_online = self.presence.mark_online(profile.name, profile.handle)
+            else:
+                profile.last_online = self.presence.last_online_for(profile.name, profile.handle)
             if profile.player_no is not None:
                 key_text = str(profile.player_no)
                 if self._id_map.get(key_text) != profile.handle:

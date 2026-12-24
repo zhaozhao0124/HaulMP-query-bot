@@ -44,12 +44,20 @@ HaulMP查询 chengyu520
 | 所在车队 | `member.company.name/tag` |
 | 车队职位 | VTC 公开 roster 的 `role` |
 | 总里程 | `member.km` / roster `kmTotal` |
-| 今日里程 | HaulMP 公开接口无字段，显示「暂无公开数据」 |
+| 今日里程 | 实时总里程 − 今日零点基线（后台自动记录总里程） |
 | 是否封禁 / 原因 | `member.suspended` |
 | 历史封禁 | `—`（HaulMP 没有公开历史次数） |
 | 在线状态 | `map.haulmp.com/api/live` 实时匹配，只看游戏在线 |
-| 上次在线 | `member.lastSeen` / `lastActive` |
+| 上次在线 | 后台轮询游戏在线地图，记录最后一次确认游戏在线的时间 |
 | 运输/驾驶 | `member.deliveries` + `member.driving.hours` |
+
+---
+
+### “上次在线”和“今日里程”说明
+
+- **上次在线**：机器人每隔 `PRESENCE_POLL_SECONDS`（默认 30 秒）在后台读取游戏在线地图，记录最后一次确认游戏在线的时间。只使用游戏在线状态，不读取论坛 `lastSeen` / `lastActive`，也不使用 VTC 的 `lastDrive`。因此最多有一个轮询间隔的误差；机器人关闭期间无法记录在线。
+- **今日里程**：每次查询都会读取个人主页的实时总里程。机器人启动时以及每天 `23:59:25` 之后、零点之后，会在后台刷新已知玩家的总里程，并把零点前最后一次读取的总里程保存为今日基线，所以不需要当天先查询再跑车。今日里程 = 当前总里程 − 今日基线。
+- 若机器人跨日时没有运行，停机期间的里程无法补算；当天第一次记录会从当时的实时总里程开始累计。升级后旧版 `data/game_presence.json` 中不准确的在线记录会被忽略，改由后台轮询重新记录。
 
 ---
 
@@ -58,6 +66,9 @@ HaulMP查询 chengyu520
 ```text
 hmp_bot/
   bot.py                 触发、冷却、发送文字
+  names.py               玩家名归一化（游戏内名称 / 用户名匹配）
+  presence.py            只来自实时地图的游戏在线记录
+  daily.py               今日里程基线计算
   service.py             只调用 HaulMP
   providers/haulmp.py    forum + VTC roster
   render/text.py         纯文字格式

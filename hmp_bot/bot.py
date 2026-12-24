@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import datetime
 
 from .config import Config
 from .models import PlayerNotFound
@@ -16,6 +17,7 @@ from .onebot.client import OneBotClient
 from .onebot.protocol import MessageEvent, parse_event, parse_query, trigger_regex
 from .render import render_text
 from .service import ProfileService
+from .timeutil import tzinfo
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +35,63 @@ class HmpBot:
         self._self_id = cfg.bot_qq
 
     async def run(self) -> None:
-        await self.client.run()
+        workers = [
+            asyncio.create_task(self._presence_loop()),
+            asyncio.create_task(self._mileage_loop()),
+        ]
+        try:
+            await self.client.run()
+        finally:
+            for task in workers:
+                task.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+
+    async def _presence_loop(self) -> None:
+        """Keep last-online timestamps current from the live game map."""
+        interval = max(5.0, float(self.cfg.presence_poll_seconds))
+        while True:
+            try:
+                if not await self.service.poll_game_presence():
+                    log.debug("实时地图无可用快照，本次不更新游戏在线记录")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.warning("游戏在线状态轮询失败: %s", exc)
+            await asyncio.sleep(interval)
+
+    async def _refresh_mileage(self, label: str) -> None:
+        try:
+            updated = await self.service.refresh_daily_baselines()
+            log.debug("%s：已刷新 %d 位玩家的总里程", label, updated)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("%s失败: %s", label, exc)
+
+    async def _mileage_loop(self) -> None:
+        """Refresh totals on start and capture baselines around midnight."""
+        current_day = datetime.now(tzinfo(self.cfg.timezone)).date()
+        await self._refresh_mileage("今日里程初始基线")
+        after_start = datetime.now(tzinfo(self.cfg.timezone))
+        pre_done_for = (
+            current_day
+            if after_start.hour == 23 and after_start.minute == 59 and after_start.second >= 25
+            else None
+        )
+        while True:
+            now = datetime.now(tzinfo(self.cfg.timezone))
+            if now.date() != current_day:
+                # Roll the day right after midnight.  The refresh before
+                # midnight stored yesterday's last total as the new baseline.
+                current_day = now.date()
+                pre_done_for = None
+                await self._refresh_mileage("今日里程跨日基线")
+            elif now.hour == 23 and now.minute == 59 and now.second >= 25 and pre_done_for != current_day:
+                # One snapshot close to midnight makes the next day's
+                # baseline tight without polling every player all day.
+                pre_done_for = current_day
+                await self._refresh_mileage("今日里程零点前快照")
+            await asyncio.sleep(10)
 
     async def on_event(self, payload: dict) -> None:
         event = parse_event(payload)
