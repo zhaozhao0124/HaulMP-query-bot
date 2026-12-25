@@ -2,6 +2,7 @@ import base64
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hmp_bot.bot import HmpBot
 from hmp_bot.config import Config
@@ -112,7 +113,8 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             )
 
         self.bot.service.query = fake_profile
-        await self.bot.on_event(self._event("HMP定位+kyyz"))
+        with patch("hmp_bot.bot.render_player_map", return_value=b"\xff\xd8" + b"x" * 12000):
+            await self.bot.on_event(self._event("HMP定位+kyyz"))
         self.assertEqual(len(self.sent), 1)
         _, message = self.sent[0]
         self.assertEqual([seg["type"] for seg in message], ["text", "image"])

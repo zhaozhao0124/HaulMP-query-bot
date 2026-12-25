@@ -48,10 +48,10 @@ HMP定位kyyz
 ```
 
 - 玩家必须正在游戏在线；机器人会从实时地图读取玩家所在的服务器与坐标。
-- 机器人把玩家附近区域从 ETS2 地图底图裁剪、放大（约 6 倍近景），生成 1440×1000 的定位卡片：只显示附近道路，同服其他在线玩家显示为蓝点，查询目标为绿点；底部显示头像占位、玩家名、服务器状态和国家/城市。
+- 机器人使用 **HaulMP 官网同一套公开矢量瓦片和 Lambert 圆锥投影**（zoom 13 近景）实时渲染玩家附近地图，生成 1440×1000 的定位卡片。道路、场地、建筑按官网样式绘制，不再使用静态底图；同服其他在线玩家显示为蓝点，查询目标为绿点；底部显示头像占位、玩家名、服务器状态和国家/城市。
 - 文字中只附带玩家名称、服务器和所在位置，不显示坐标或官方地图链接。
-- 若玩家离线、地图接口不可用，或位置超出本地底图范围，会回复文字提示。
-- 定位图使用 Pillow 处理，见 `requirements.txt`；使用 Docker 部署时需重新构建镜像安装依赖。
+- 若玩家离线、地图接口或瓦片加载失败，会回复文字提示。地图瓦片直接从 `map.haulmp.com` 读取，运行环境需要能访问该站点。
+- 定位图使用 Pillow + mapbox-vector-tile + pyproj 处理，见 `requirements.txt`；使用 Docker 部署时需重新构建镜像安装依赖。
 - 定位卡片使用 `hmp_bot/assets/NotoSansSC-VF.ttf`（Noto Sans SC，SIL OFL 1.1，许可证见 `hmp_bot/assets/NotoSansSC-OFL.txt`）。
 
 ---
@@ -96,8 +96,7 @@ HMP定位kyyz
 ```text
 hmp_bot/
   bot.py                 触发、冷却、发送文字
-  map_render.py          玩家位置地图截图（Pillow + ETS2 底图）
-  assets/map-ets2.jpg    玩家定位截图使用的 ETS2 地图底图
+  map_render.py          玩家定位图（官网矢量瓦片 + LCC 投影 + Pillow 渲染）
   assets/NotoSansSC-VF.ttf  定位卡片使用的中文字体（OFL）
   names.py               玩家名归一化（游戏内名称 / 用户名匹配）
   presence.py            只来自实时地图的游戏在线记录
