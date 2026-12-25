@@ -11,7 +11,8 @@ RUN apt-get update \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# 国内服务器使用 PyPI 镜像，避免安装 Pillow 时从官方源下载过慢或超时。
+RUN pip install --no-cache-dir -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
 
 COPY hmp_bot ./hmp_bot
 
