@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .config import Config
 from .daily import DailyMileage
-from .models import HaulMpProfile, PlayerNotFound
+from .models import HaulMpProfile, PlayerNotFound, ServerInfo
 from .presence import GamePresence
 from .providers import HaulMpProvider
 from .timeutil import tzinfo
@@ -120,6 +120,10 @@ class ProfileService:
         rows, _complete = snapshot
         self.presence.record_online_names(str(player.get("name") or "") for _, player in rows)
         return True
+
+    async def list_servers(self) -> list[ServerInfo]:
+        """Official HaulMP server names, online state and player counts."""
+        return await self.provider.fetch_servers()
 
     async def query(self, key: str, *, use_cache: bool = True) -> HaulMpProfile:
         self._prune_cache()

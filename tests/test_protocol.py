@@ -1,6 +1,6 @@
 import unittest
 
-from hmp_bot.onebot.protocol import parse_event, parse_query, trigger_regex
+from hmp_bot.onebot.protocol import parse_command, parse_event, parse_query, trigger_regex
 
 WORDS = ["HMP查询", "HaulMP查询"]
 
@@ -58,6 +58,26 @@ class ProtocolTests(unittest.TestCase):
 
     def test_usage_without_key_not_matched(self):
         self.assertIsNone(parse_query("HMP查询", self.pattern))
+
+
+class CommandTests(unittest.TestCase):
+    def test_servers_command(self):
+        self.assertEqual(parse_command("HMP服务器"), ("servers", ""))
+        self.assertEqual(parse_command(" HMP 服务器 "), ("servers", ""))
+        self.assertEqual(parse_command("HaulMP服务器"), ("servers", ""))
+
+    def test_locate_command(self):
+        self.assertEqual(parse_command("HMP定位 kyyz"), ("locate", "kyyz"))
+        self.assertEqual(parse_command("HMP定位+kyyz"), ("locate", "kyyz"))
+        self.assertEqual(parse_command("HMP定位kyyz"), ("locate", "kyyz"))
+        self.assertEqual(parse_command("HMP定位＋玩家 名称"), ("locate", "玩家 名称"))
+        self.assertEqual(parse_command("HMP定位：kyyz"), ("locate", "kyyz"))
+        self.assertEqual(parse_command("HMP定位"), ("locate", ""))
+
+    def test_partial_or_other_commands_ignored(self):
+        self.assertIsNone(parse_command("今天HMP服务器"))
+        self.assertIsNone(parse_command("HMP查询 kyyz"))
+        self.assertIsNone(parse_command("HMP服务器列表"))
 
 
 if __name__ == "__main__":

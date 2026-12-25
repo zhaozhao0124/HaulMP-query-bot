@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from ..locations import location_zh
-from ..models import HaulMpProfile
+from ..models import HaulMpProfile, ServerInfo
 from ..timeutil import fmt_dt, relative
 
 
@@ -26,6 +28,30 @@ def _game_status(profile: HaulMpProfile) -> str:
     if profile.game_online is False:
         return "游戏离线"
     return "游戏状态暂无公开数据"
+
+
+def render_servers(
+    servers: list[ServerInfo],
+    tz_name: str = "Asia/Shanghai",
+    checked_at: datetime | None = None,
+) -> str:
+    """Format the official HaulMP server list with live player counts."""
+    if not servers:
+        return "暂无 HaulMP 服务器信息。"
+    total = sum(server.players for server in servers if server.online)
+    lines = ["【HaulMP 服务器在线人数】", "━━━━━━━━━━━━"]
+    for server in servers:
+        if server.online:
+            lines.append(f"🟢 {server.name}：{server.players:,} 人在线")
+        else:
+            lines.append(f"🔴 {server.name}：服务器离线")
+    lines.extend([
+        "━━━━━━━━━━━━",
+        f"合计：{total:,} 人在线",
+        f"查询时间：{fmt_dt(checked_at or datetime.now(timezone.utc), tz_name)}",
+        "数据来源：HaulMP",
+    ])
+    return "\n".join(lines)
 
 
 def _location(profile: HaulMpProfile) -> str:

@@ -1,10 +1,11 @@
+import base64
 import tempfile
 import unittest
 from pathlib import Path
 
 from hmp_bot.bot import HmpBot
 from hmp_bot.config import Config
-from hmp_bot.models import HaulMpProfile
+from hmp_bot.models import HaulMpProfile, ServerInfo
 
 
 class BotTests(unittest.IsolatedAsyncioTestCase):
@@ -29,6 +30,18 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.temp.cleanup()
+
+    def _event(self, text):
+        return {
+            "post_type": "message",
+            "message_type": "group",
+            "self_id": 10001,
+            "user_id": 20002,
+            "group_id": 30003,
+            "message_id": 40004,
+            "message": [{"type": "text", "data": {"text": text}}],
+            "raw_message": text,
+        }
 
     async def test_group_no_at(self):
         event = {
@@ -62,6 +75,73 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         }
         await self.bot.on_event(event)
         self.assertEqual(self.sent, [])
+
+    async def test_servers_command_reports_counts_and_total(self):
+        async def fake_servers():
+            return [
+                ServerInfo("europe1", "Europe 1", True, 1552),
+                ServerInfo("traffic", "Traffic 1", True, 238),
+                ServerInfo("events", "Events", False, 0),
+            ]
+
+        self.bot.service.list_servers = fake_servers
+        await self.bot.on_event(self._event("HMP服务器"))
+        self.assertEqual(len(self.sent), 1)
+        _, message = self.sent[0]
+        text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")
+        self.assertIn("HaulMP 服务器在线人数", text)
+        self.assertIn("Europe 1：1,552 人在线", text)
+        self.assertIn("合计：1,790 人在线", text)
+        self.assertFalse(any(seg["type"] == "image" for seg in message))
+
+    async def test_locate_command_sends_text_and_map_image(self):
+        async def fake_profile(key, **kwargs):
+            return HaulMpProfile(
+                handle=key,
+                name="kyyz",
+                player_no=1,
+                game_online=True,
+                server_name="Traffic 1",
+                game_x=15000.0,
+                game_z=15000.0,
+                location_country="Germany",
+                location_city="Berlin",
+            )
+
+        self.bot.service.query = fake_profile
+        await self.bot.on_event(self._event("HMP定位+kyyz"))
+        self.assertEqual(len(self.sent), 1)
+        _, message = self.sent[0]
+        self.assertEqual([seg["type"] for seg in message], ["text", "image"])
+        text = message[0]["data"]["text"]
+        self.assertIn("HaulMP 玩家定位", text)
+        self.assertIn("Traffic 1", text)
+        self.assertIn("https://map.haulmp.com/?server=traffic&x=15000.0&z=15000.0", text)
+        image_data = message[1]["data"]["file"]
+        self.assertTrue(image_data.startswith("base64://"))
+        raw = base64.b64decode(image_data[len("base64://"):])
+        self.assertTrue(raw.startswith(b"\xff\xd8"))
+        self.assertGreater(len(raw), 10_000)
+
+    async def test_locate_command_for_offline_player_has_no_image(self):
+        async def fake_profile(key, **kwargs):
+            return HaulMpProfile(handle=key, name="kyyz", player_no=1, game_online=False)
+
+        self.bot.service.query = fake_profile
+        await self.bot.on_event(self._event("HMP定位 kyyz"))
+        self.assertEqual(len(self.sent), 1)
+        _, message = self.sent[0]
+        text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")
+        self.assertIn("不在游戏中在线", text)
+        self.assertFalse(any(seg["type"] == "image" for seg in message))
+
+    async def test_locate_without_player_shows_usage(self):
+        await self.bot.on_event(self._event("HMP定位"))
+        self.assertEqual(len(self.sent), 1)
+        _, message = self.sent[0]
+        text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")
+        self.assertIn("HMP服务器", text)
+        self.assertIn("HMP定位 kyyz", text)
 
 
 if __name__ == "__main__":

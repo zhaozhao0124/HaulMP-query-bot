@@ -123,3 +123,23 @@ def parse_query(text: str, pattern: re.Pattern[str]) -> str | None:
     if not match:
         return None
     return match.group(1).strip()
+
+
+_SERVERS_COMMAND_RE = re.compile(r"^(?:HMP|HaulMP)\s*服务器\s*$", re.I)
+_LOCATE_COMMAND_RE = re.compile(r"^(?:HMP|HaulMP)\s*定位\s*[:：]?\s*\+?\s*(.*?)\s*$", re.I)
+
+
+def parse_command(text: str) -> tuple[str, str] | None:
+    """Parse whole-message control commands.
+
+    Supported forms (case-insensitive, optional spaces):
+    ``HMP服务器`` and ``HMP定位 kyyz`` / ``HMP定位+kyyz`` / ``HMP定位kyyz``.
+    Returns ``(kind, argument)`` or ``None`` when the message is not a command.
+    """
+    value = unicodedata.normalize("NFKC", (text or "").strip())
+    if _SERVERS_COMMAND_RE.fullmatch(value):
+        return "servers", ""
+    match = _LOCATE_COMMAND_RE.fullmatch(value)
+    if match:
+        return "locate", match.group(1).strip()
+    return None

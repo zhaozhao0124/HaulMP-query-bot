@@ -28,6 +28,8 @@ class HaulMpProfile:
     last_online: datetime | None = None
     game_online: bool | None = None
     server_name: str = ""
+    game_x: float | None = None
+    game_z: float | None = None
     location_city: str = ""
     location_country: str = ""
 
@@ -54,6 +56,14 @@ class HaulMpProfile:
 
 class PlayerNotFound(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class ServerInfo:
+    id: str
+    name: str
+    online: bool
+    players: int
 
 
 class ProviderError(Exception):

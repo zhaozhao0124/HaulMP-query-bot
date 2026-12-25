@@ -11,13 +11,14 @@ import time
 from urllib.parse import quote
 
 from ..http import HttpError, aget_json, aget_text
-from ..models import HaulMpProfile, PlayerNotFound, ProviderError
+from ..models import HaulMpProfile, PlayerNotFound, ProviderError, ServerInfo
 from ..names import name_key
 from ..timeutil import parse_dt
 
 FORUM = "https://forum.haulmp.com/api/forum"
 VTC = "https://vtc.haulmp.com/api"
 LIVE = "https://map.haulmp.com/api/live"
+SERVERS_API = "https://map.haulmp.com/api/servers"
 
 ROLE_ZH = {
     "director": "董事",
@@ -60,6 +61,41 @@ class HaulMpProvider:
         self._live_lock = asyncio.Lock()
         self._raw_cache: dict[str, dict] = {}
         self._geo_cache: dict[tuple[int, int], tuple[str, str, float]] = {}
+
+    async def fetch_servers(self) -> list[ServerInfo]:
+        """Return the official HaulMP server list with live player counts."""
+        try:
+            data = await aget_json(
+                SERVERS_API,
+                timeout=self.timeout,
+                headers={"Accept": "application/json"},
+            )
+        except HttpError as exc:
+            raise ProviderError(f"HaulMP 服务器列表请求失败: {exc}") from exc
+        if not isinstance(data, list):
+            raise ProviderError("HaulMP 服务器列表返回格式异常")
+        servers: list[ServerInfo] = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or "").strip()
+            if not name:
+                continue
+            try:
+                players = max(0, int(item.get("players") or 0))
+            except (TypeError, ValueError):
+                players = 0
+            servers.append(
+                ServerInfo(
+                    id=str(item.get("id") or ""),
+                    name=name,
+                    online=bool(item.get("online")),
+                    players=players,
+                )
+            )
+        if not servers:
+            raise ProviderError("HaulMP 服务器列表为空")
+        return servers
 
     async def fetch(self, key: str) -> HaulMpProfile:
         key = (key or "").strip().lstrip("@")
@@ -220,6 +256,12 @@ class HaulMpProvider:
             if name_key(name) in targets:
                 profile.game_online = True
                 profile.server_name = server
+                for attr, field in (("game_x", "x"), ("game_z", "z")):
+                    try:
+                        value = player.get(field)
+                        setattr(profile, attr, float(value) if value is not None else None)
+                    except (TypeError, ValueError):
+                        setattr(profile, attr, None)
                 city, country = await self._resolve_city(player.get("x"), player.get("z"))
                 profile.location_city = city
                 profile.location_country = country

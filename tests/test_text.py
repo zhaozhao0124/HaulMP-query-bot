@@ -1,8 +1,8 @@
 import unittest
 from datetime import datetime, timezone
 
-from hmp_bot.models import HaulMpProfile
-from hmp_bot.render import render_text
+from hmp_bot.models import HaulMpProfile, ServerInfo
+from hmp_bot.render import render_servers, render_text
 
 
 class TextTests(unittest.TestCase):
@@ -64,6 +64,20 @@ class TextTests(unittest.TestCase):
         text = render_text(profile)
         self.assertIn("🚫是否封禁：是", text)
         self.assertIn("🚫封禁原因", text)
+
+    def test_servers_with_counts_and_offline_state(self):
+        servers = [
+            ServerInfo("europe1", "Europe 1", True, 1552),
+            ServerInfo("traffic", "Traffic 1", True, 238),
+            ServerInfo("events", "Events", False, 0),
+        ]
+        text = render_servers(servers, "Asia/Shanghai", datetime(2026, 12, 25, 15, 30, tzinfo=timezone.utc))
+        self.assertIn("【HaulMP 服务器在线人数】", text)
+        self.assertIn("🟢 Europe 1：1,552 人在线", text)
+        self.assertIn("🟢 Traffic 1：238 人在线", text)
+        self.assertIn("🔴 Events：服务器离线", text)
+        self.assertIn("合计：1,790 人在线", text)
+        self.assertIn("查询时间：2026-12-25 23:30", text)
 
 
 if __name__ == "__main__":

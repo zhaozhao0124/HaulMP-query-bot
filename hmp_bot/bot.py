@@ -1,4 +1,4 @@
-"""QQ bot: listen for ``HMP查询 <handle>`` and reply with plain text.
+"""QQ bot: listen for HaulMP query / server / location commands.
 
 No @ mention is required.  The whole message must match the command, so normal
 group chat does not trigger the bot.
@@ -7,21 +7,24 @@ group chat does not trigger the bot.
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import time
 from datetime import datetime
 
 from .config import Config
+from .locations import location_zh
+from .map_render import MapRenderError, official_map_url, render_player_map
 from .models import PlayerNotFound
 from .onebot.client import OneBotClient
-from .onebot.protocol import MessageEvent, parse_event, parse_query, trigger_regex
-from .render import render_text
+from .onebot.protocol import MessageEvent, parse_command, parse_event, parse_query, trigger_regex
+from .render import render_servers, render_text
 from .service import ProfileService
 from .timeutil import tzinfo
 
 log = logging.getLogger(__name__)
 
-USAGE = "用法：HMP查询 kyyz\n例如：HMP查询 kyyz"
+USAGE = "用法：\nHMP查询 kyyz\nHMP服务器\nHMP定位 kyyz"
 
 
 class HmpBot:
@@ -93,6 +96,17 @@ class HmpBot:
                 await self._refresh_mileage("今日里程零点前快照")
             await asyncio.sleep(10)
 
+    def _take_cooldown(self, event: MessageEvent) -> bool:
+        key = (event.group_id or "private", event.user_id)
+        now = time.monotonic()
+        if now - self._cooldown.get(key, 0.0) < self.cfg.cooldown_seconds:
+            return False
+        self._cooldown[key] = now
+        if len(self._cooldown) > 5000:
+            cutoff = now - 3600
+            self._cooldown = {k: v for k, v in self._cooldown.items() if v > cutoff}
+        return True
+
     async def on_event(self, payload: dict) -> None:
         event = parse_event(payload)
         if not event:
@@ -103,6 +117,21 @@ class HmpBot:
             return
 
         text = event.text.strip()
+        command = parse_command(text)
+        if command:
+            kind, argument = command
+            if kind == "locate" and not argument:
+                await self._send_text(event, USAGE)
+                return
+            if not self._take_cooldown(event):
+                return
+            if kind == "servers":
+                await self._handle_servers(event)
+                return
+            if kind == "locate":
+                await self._handle_locate(event, argument)
+                return
+
         key = parse_query(text, self.pattern)
         if key is None:
             # A bare trigger without a key gets a short usage hint.
@@ -110,15 +139,8 @@ class HmpBot:
             if any(word.casefold() == lowered for word in self.cfg.trigger_words):
                 await self._send_text(event, USAGE)
             return
-
-        cooldown_key = (event.group_id or "private", event.user_id)
-        now = time.monotonic()
-        if now - self._cooldown.get(cooldown_key, 0.0) < self.cfg.cooldown_seconds:
+        if not self._take_cooldown(event):
             return
-        self._cooldown[cooldown_key] = now
-        if len(self._cooldown) > 5000:
-            cutoff = now - 3600
-            self._cooldown = {k: v for k, v in self._cooldown.items() if v > cutoff}
 
         log.info("HaulMP 查询 %s (group=%s user=%s)", key, event.group_id or "-", event.user_id)
         started = time.monotonic()
@@ -136,19 +158,93 @@ class HmpBot:
         log.info("HaulMP 查询 %s 完成，耗时 %.2fs", key, time.monotonic() - started)
         await self._send_text(event, render_text(profile, self.cfg.timezone))
 
+    async def _handle_servers(self, event: MessageEvent) -> None:
+        try:
+            servers = await self.service.list_servers()
+        except Exception as exc:
+            log.warning("HaulMP 服务器列表查询失败: %s", exc)
+            await self._send_text(event, "服务器人数查询失败，HaulMP 暂时不可用，请稍后再试。")
+            return
+        await self._send_text(event, render_servers(servers, self.cfg.timezone))
+
+    async def _handle_locate(self, event: MessageEvent, key: str) -> None:
+        log.info("HaulMP 定位 %s (group=%s user=%s)", key, event.group_id or "-", event.user_id)
+        try:
+            async with self._semaphore:
+                profile = await self.service.query(key, use_cache=False)
+        except PlayerNotFound:
+            await self._send_text(event, f"未找到 HaulMP 玩家：{key}\n请检查 HMP ID 或用户名。")
+            return
+        except Exception as exc:
+            log.warning("HaulMP 定位 %s 失败: %s", key, exc)
+            await self._send_text(event, "定位失败，HaulMP 暂时不可用，请稍后再试。")
+            return
+
+        if profile.game_online is None:
+            await self._send_text(event, "游戏在线地图暂时不可用，请稍后再试。")
+            return
+        if profile.game_online is not True:
+            await self._send_text(event, f"{profile.name} 当前不在游戏中在线，无法生成定位截图。")
+            return
+        if profile.game_x is None or profile.game_z is None:
+            await self._send_text(
+                event,
+                f"{profile.name} 的游戏坐标暂时不可用，无法生成定位截图。\n{official_map_url(profile)}",
+            )
+            return
+
+        try:
+            image = await asyncio.to_thread(render_player_map, profile)
+        except MapRenderError as exc:
+            log.warning("生成 %s 定位图失败: %s", profile.handle, exc)
+            await self._send_text(
+                event,
+                f"{profile.name} 的定位图生成失败：{exc}\n官方地图：{official_map_url(profile)}",
+            )
+            return
+        except Exception as exc:
+            log.exception("生成 %s 定位图异常: %s", profile.handle, exc)
+            await self._send_text(event, "定位图生成失败，请稍后再试。")
+            return
+
+        location = location_zh(profile.location_country, profile.location_city) or "未知位置"
+        caption = "\n".join([
+            "【HaulMP 玩家定位】",
+            f"玩家：{profile.name}（@{profile.handle}）",
+            f"服务器：{profile.server_name or '未知服务器'}",
+            f"位置：{location}",
+            f"坐标：X {profile.game_x:.1f} / Z {profile.game_z:.1f}",
+            f"官方地图：{official_map_url(profile)}",
+        ])
+        await self._send_photo(event, caption, image)
+
     def _base_segments(self, event: MessageEvent) -> list[dict]:
         segments: list[dict] = []
         if self.cfg.quote_reply and event.message_id:
             segments.append({"type": "reply", "data": {"id": event.message_id}})
         return segments
 
+    async def _send_message(self, event: MessageEvent, segments: list[dict]) -> None:
+        if event.is_group:
+            await self.client.send_group_msg(event.group_id, segments)
+        else:
+            await self.client.send_private_msg(event.user_id, segments)
+
     async def _send_text(self, event: MessageEvent, text: str) -> None:
         segments = self._base_segments(event)
         segments.append({"type": "text", "data": {"text": text}})
         try:
-            if event.is_group:
-                await self.client.send_group_msg(event.group_id, segments)
-            else:
-                await self.client.send_private_msg(event.user_id, segments)
+            await self._send_message(event, segments)
         except Exception as exc:
             log.warning("发送文字失败: %s", exc)
+
+    async def _send_photo(self, event: MessageEvent, caption: str, image: bytes) -> None:
+        encoded = base64.b64encode(image).decode("ascii")
+        segments = self._base_segments(event)
+        segments.append({"type": "text", "data": {"text": caption}})
+        segments.append({"type": "image", "data": {"file": f"base64://{encoded}"}})
+        try:
+            await self._send_message(event, segments)
+        except Exception as exc:
+            log.warning("发送定位截图失败: %s", exc)
+            await self._send_text(event, caption)
