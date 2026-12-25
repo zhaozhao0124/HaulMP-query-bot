@@ -14,7 +14,7 @@ from datetime import datetime
 
 from .config import Config
 from .locations import location_zh
-from .map_render import MapRenderError, official_map_url, render_player_map
+from .map_render import MapRenderError, render_player_map
 from .models import PlayerNotFound
 from .onebot.client import OneBotClient
 from .onebot.protocol import MessageEvent, parse_command, parse_event, parse_query, trigger_regex
@@ -189,7 +189,7 @@ class HmpBot:
         if profile.game_x is None or profile.game_z is None:
             await self._send_text(
                 event,
-                f"{profile.name} 的游戏坐标暂时不可用，无法生成定位截图。\n{official_map_url(profile)}",
+                f"{profile.name} 的游戏坐标暂时不可用，无法生成定位截图。",
             )
             return
 
@@ -205,7 +205,7 @@ class HmpBot:
             log.warning("生成 %s 定位图失败: %s", profile.handle, exc)
             await self._send_text(
                 event,
-                f"{profile.name} 的定位图生成失败：{exc}\n官方地图：{official_map_url(profile)}",
+                f"{profile.name} 的定位图生成失败：{exc}",
             )
             return
         except Exception as exc:
@@ -219,8 +219,6 @@ class HmpBot:
             f"玩家：{profile.name}（@{profile.handle}）",
             f"服务器：{profile.server_name or '未知服务器'}",
             f"位置：{location}",
-            f"坐标：X {profile.game_x:.1f} / Z {profile.game_z:.1f}",
-            f"官方地图：{official_map_url(profile)}",
         ])
         await self._send_photo(event, caption, image)
 

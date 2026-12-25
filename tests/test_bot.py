@@ -119,7 +119,10 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         text = message[0]["data"]["text"]
         self.assertIn("HaulMP 玩家定位", text)
         self.assertIn("Traffic 1", text)
-        self.assertIn("https://map.haulmp.com/?server=traffic&x=15000.0&z=15000.0", text)
+        self.assertIn("位置：德国-柏林", text)
+        self.assertNotIn("坐标", text)
+        self.assertNotIn("官方地图", text)
+        self.assertNotIn("map.haulmp.com", text)
         image_data = message[1]["data"]["file"]
         self.assertTrue(image_data.startswith("base64://"))
         raw = base64.b64decode(image_data[len("base64://"):])

@@ -3,7 +3,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from hmp_bot.map_render import OUTPUT_SIZE, MapRenderError, official_map_url, render_player_map
+from hmp_bot.map_render import OUTPUT_SIZE, MapRenderError, render_player_map
 from hmp_bot.models import HaulMpProfile
 
 
@@ -49,7 +49,7 @@ class MapRenderTests(unittest.TestCase):
         self.assertEqual(image.size, OUTPUT_SIZE)
         blue = 0
         for y in range(380, 470):
-            for x in range(560, 680):
+            for x in range(440, 560):
                 r, g, b = image.getpixel((x, y))
                 if b > 200 and r < 80 and g < 190:
                     blue += 1
@@ -63,13 +63,6 @@ class MapRenderTests(unittest.TestCase):
     def test_render_rejects_position_outside_map(self):
         with self.assertRaises(MapRenderError):
             render_player_map(self.profile(game_x=300000.0, game_z=0.0))
-
-    def test_official_map_url(self):
-        url = official_map_url(self.profile(game_x=123.45, game_z=-500.0))
-        self.assertEqual(url, "https://map.haulmp.com/?server=traffic&x=123.5&z=-500.0")
-        unknown = official_map_url(self.profile(server_name="自定义服"))
-        self.assertTrue(unknown.startswith("https://map.haulmp.com/?server=europe1&"))
-
 
 if __name__ == "__main__":
     unittest.main()

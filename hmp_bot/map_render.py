@@ -24,31 +24,17 @@ MAP_BOUNDS = (-100000.0, -124000.0, 89000.0, 92000.0)  # x1, z1, x2, z2
 OUTPUT_SIZE = (1440, 1000)
 MAP_HEIGHT = 848
 FOOTER_HEIGHT = OUTPUT_SIZE[1] - MAP_HEIGHT
-CROP_SIZE = (720, 424)
+CROP_SIZE = (240, 141)
 
 BLUE = (21, 140, 251)
 TARGET_GREEN = (28, 183, 21)
 ACCENT_GREEN = (84, 211, 84)
-
-SERVER_IDS = {
-    "Europe 1": "europe1",
-    "Traffic 1": "traffic",
-    "Events": "events",
-}
 
 _base_map = None
 
 
 class MapRenderError(Exception):
     pass
-
-
-def official_map_url(profile: HaulMpProfile) -> str:
-    """Official live-map link centered on the player's coordinates."""
-    server_id = SERVER_IDS.get(profile.server_name, "europe1")
-    x = profile.game_x if profile.game_x is not None else 0.0
-    z = profile.game_z if profile.game_z is not None else 0.0
-    return f"https://map.haulmp.com/?server={server_id}&x={x:.1f}&z={z:.1f}"
 
 
 def _pillow():
