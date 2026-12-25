@@ -19,21 +19,42 @@ class MapRenderTests(unittest.TestCase):
         values.update(changes)
         return HaulMpProfile(**values)
 
-    def test_render_outputs_jpeg_with_marker_at_player_position(self):
+    def test_render_outputs_tmp_style_card_with_marker_and_footer(self):
         data = render_player_map(self.profile())
         self.assertTrue(data.startswith(b"\xff\xd8"))
-        self.assertGreater(len(data), 10_000)
+        self.assertGreater(len(data), 50_000)
         image = Image.open(BytesIO(data)).convert("RGB")
         self.assertEqual(image.size, OUTPUT_SIZE)
-        cx, cy = OUTPUT_SIZE[0] // 2, OUTPUT_SIZE[1] // 2
-        r, g, b = image.getpixel((cx, cy))
-        self.assertGreater(r, 220)
-        self.assertGreater(g, 220)
-        self.assertGreater(b, 220)
-        r, g, b = image.getpixel((cx + 12, cy))
-        self.assertGreater(r, 170)
-        self.assertLess(g, 110)
-        self.assertLess(b, 110)
+        self.assertEqual(image.size, (1440, 1000))
+        # Target green marker near the centre of the 848px map area.
+        green = 0
+        for y in range(390, 460):
+            for x in range(690, 750):
+                r, g, b = image.getpixel((x, y))
+                if g > 140 and r < 100 and b < 100:
+                    green += 1
+        self.assertGreater(green, 100)
+        # Dark footer, accent bar and light text pixels.
+        self.assertLess(sum(image.getpixel((700, 990))), 120)
+        accent = image.getpixel((1408, 900))
+        self.assertGreater(accent[1], 150)
+        self.assertLess(accent[0], 130)
+        light = sum(1 for x in range(150, 900) if sum(image.getpixel((x, 895))) > 450)
+        self.assertGreater(light, 20)
+
+    def test_other_server_players_are_drawn_as_blue_dots(self):
+        base = Image.open(BytesIO(render_player_map(self.profile()))).convert("RGB")
+        people = [{"name": "Somebody Else", "x": 10000.0, "z": 15000.0}]
+        image = Image.open(BytesIO(render_player_map(self.profile(), people))).convert("RGB")
+        self.assertEqual(image.size, OUTPUT_SIZE)
+        blue = 0
+        for y in range(380, 470):
+            for x in range(560, 680):
+                r, g, b = image.getpixel((x, y))
+                if b > 200 and r < 80 and g < 190:
+                    blue += 1
+        self.assertGreater(blue, 100)
+        self.assertEqual(base.size, image.size)
 
     def test_render_requires_coordinates(self):
         with self.assertRaises(MapRenderError):

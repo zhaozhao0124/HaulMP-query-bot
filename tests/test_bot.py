@@ -26,6 +26,9 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             self.sent.append((group_id, message))
 
         self.bot.service.query = fake_query
+        async def fake_server_players(server_name):
+            return []
+        self.bot.service.live_players_on_server = fake_server_players
         self.bot.client.send_group_msg = fake_send
 
     async def asyncTearDown(self):

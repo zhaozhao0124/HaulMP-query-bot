@@ -125,6 +125,14 @@ class ProfileService:
         """Official HaulMP server names, online state and player counts."""
         return await self.provider.fetch_servers()
 
+    async def live_players_on_server(self, server_name: str) -> list[dict]:
+        """All players currently on one server, for the location-card dots."""
+        snapshot = await self.provider.live_snapshot()
+        if snapshot is None:
+            return []
+        rows, _complete = snapshot
+        return [player for server, player in rows if server == server_name]
+
     async def query(self, key: str, *, use_cache: bool = True) -> HaulMpProfile:
         self._prune_cache()
         raw = (key or "").strip().lstrip("@")

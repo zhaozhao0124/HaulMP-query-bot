@@ -128,6 +128,17 @@ class BackgroundFeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.service.poll_game_presence())
         self.assertIsNotNone(self.service.presence.last_online_for("chengyu"))
 
+    async def test_live_players_on_server_filters_other_servers(self):
+        async def fake_snapshot(*, force=False):
+            return [
+                ("Europe 1", {"name": "Player A", "x": 1, "z": 2}),
+                ("Traffic 1", {"name": "Player B", "x": 3, "z": 4}),
+            ], True
+
+        self.service.provider.live_snapshot = fake_snapshot
+        rows = await self.service.live_players_on_server("Europe 1")
+        self.assertEqual(rows, [{"name": "Player A", "x": 1, "z": 2}])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -193,8 +193,14 @@ class HmpBot:
             )
             return
 
+        other_players = []
         try:
-            image = await asyncio.to_thread(render_player_map, profile)
+            other_players = await self.service.live_players_on_server(profile.server_name)
+        except Exception as exc:
+            log.debug("读取同服在线玩家失败: %s", exc)
+
+        try:
+            image = await asyncio.to_thread(render_player_map, profile, other_players)
         except MapRenderError as exc:
             log.warning("生成 %s 定位图失败: %s", profile.handle, exc)
             await self._send_text(
