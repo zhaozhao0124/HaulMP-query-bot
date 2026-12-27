@@ -18,6 +18,17 @@
 
 ---
 
+## 健康检查
+
+机器人进程启动时会额外监听本地健康检查地址（默认 `http://127.0.0.1:8090/health`，可在 `.env` 用 `HEALTH_ENABLED` / `HEALTH_HOST` / `HEALTH_PORT` 调整）：
+
+- OneBot 已连接：HTTP 200，`ok:true`，并返回 `onebot_connected`、版本、运行时间和最近事件时间；
+- OneBot 未连接：HTTP 503，`ok:false`。
+
+该地址只绑定本机，供 Uptime Kuma、绿叶主站的运维监控脚本等本机服务检查，不暴露公网。它与 `python -m hmp_bot.server` 的文字查询 API（默认 8080）相互独立。
+
+---
+
 ## 触发规则
 
 ```text
@@ -105,6 +116,7 @@ HMP定位kyyz
 hmp_bot/
   bot.py                 触发、冷却、发送文字
   commands.py            指令清单、自动生成菜单与用法
+  health.py              本地 /health 健康检查
   map_render.py          玩家定位图（官网矢量瓦片 + LCC 投影 + Pillow 渲染）
   assets/NotoSansSC-VF.ttf  定位卡片使用的中文字体（OFL）
   names.py               玩家名归一化（游戏内名称 / 用户名匹配）

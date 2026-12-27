@@ -53,6 +53,10 @@ class OneBotClient:
     def login(self) -> dict:
         return self._login
 
+    @property
+    def connected(self) -> bool:
+        return self._connected.is_set()
+
     def stop(self) -> None:
         self._stop.set()
 

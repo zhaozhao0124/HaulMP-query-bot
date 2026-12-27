@@ -64,6 +64,9 @@ class Config:
     server_api_key: str = ""
     timezone: str = "Asia/Shanghai"
     quote_reply: bool = True
+    health_enabled: bool = True
+    health_host: str = "127.0.0.1"
+    health_port: int = 8090
     log_level: str = "INFO"
     user_agent: str = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -87,6 +90,9 @@ class Config:
             server_api_key=os.getenv("SERVER_API_KEY", "").strip(),
             timezone=os.getenv("TZ", "Asia/Shanghai").strip() or "Asia/Shanghai",
             quote_reply=_bool("QUOTE_REPLY", True),
+            health_enabled=_bool("HEALTH_ENABLED", True),
+            health_host=os.getenv("HEALTH_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            health_port=_int("HEALTH_PORT", 8090),
             log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         )
         cfg.data_dir.mkdir(parents=True, exist_ok=True)

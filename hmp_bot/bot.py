@@ -12,8 +12,10 @@ import logging
 import time
 from datetime import datetime
 
+from . import __version__
 from .commands import render_menu, render_usage
 from .config import Config
+from .health import HealthServer
 from .locations import location_zh
 from .map_render import MapRenderError, render_player_map
 from .models import PlayerNotFound
@@ -39,18 +41,47 @@ class HmpBot:
         self._self_id = cfg.bot_qq
         self.usage_text = render_usage(cfg.trigger_words)
         self.menu_text = render_menu(cfg.trigger_words)
+        self._started_at = datetime.now().astimezone()
+        self._last_event_at: datetime | None = None
+        self._health: HealthServer | None = None
 
     async def run(self) -> None:
         workers = [
             asyncio.create_task(self._presence_loop()),
             asyncio.create_task(self._mileage_loop()),
         ]
+        if self.cfg.health_enabled:
+            try:
+                self._health = HealthServer(self.cfg.health_host, self.cfg.health_port, self.health_snapshot)
+                self._health.start()
+                log.info("健康检查: http://%s:%s/health", self._health.host, self._health.port)
+            except OSError as exc:
+                log.warning("健康检查端口启动失败: %s", exc)
+                self._health = None
         try:
             await self.client.run()
         finally:
             for task in workers:
                 task.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
+            if self._health:
+                self._health.stop()
+                self._health = None
+
+    def health_snapshot(self) -> dict:
+        """Return the current bot state for local health checks."""
+        now = datetime.now().astimezone()
+        return {
+            "ok": self.client.connected,
+            "status": "ok" if self.client.connected else "degraded",
+            "service": "haulmp-query",
+            "version": __version__,
+            "onebot_connected": self.client.connected,
+            "bot_qq": str(self.client.login.get("user_id") or self._self_id or ""),
+            "started_at": self._started_at.isoformat(timespec="seconds"),
+            "last_event_at": self._last_event_at.isoformat(timespec="seconds") if self._last_event_at else None,
+            "uptime_seconds": int((now - self._started_at).total_seconds()),
+        }
 
     async def _presence_loop(self) -> None:
         """Keep last-online timestamps current from the live game map."""
@@ -114,6 +145,7 @@ class HmpBot:
         event = parse_event(payload)
         if not event:
             return
+        self._last_event_at = datetime.now().astimezone()
         if event.user_id and self._self_id and event.user_id == self._self_id:
             return
         if event.is_group and self.cfg.allow_groups and event.group_id not in self.cfg.allow_groups:
