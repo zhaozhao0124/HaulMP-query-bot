@@ -99,7 +99,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(seg["type"] == "image" for seg in message))
 
     async def test_menu_command_returns_all_commands(self):
-        await self.bot.on_event(self._event("菜单"))
+        await self.bot.on_event(self._event("HMP菜单"))
         self.assertEqual(len(self.sent), 1)
         _, message = self.sent[0]
         text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")
@@ -107,7 +107,9 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(name, text)
         self.assertIn("无需 @ 机器人", text)
         self.assertFalse(any(seg["type"] == "image" for seg in message))
-        await self.bot.on_event(self._event("HMP菜单"))
+        await self.bot.on_event(self._event("菜单"))
+        self.assertEqual(len(self.sent), 1)
+        await self.bot.on_event(self._event("HMP 菜单"))
         self.assertEqual(len(self.sent), 2)
         _, message = self.sent[1]
         text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")

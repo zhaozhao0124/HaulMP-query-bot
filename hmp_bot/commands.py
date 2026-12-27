@@ -15,7 +15,7 @@ DEFAULT_QUERY_WORDS = ("HMP查询", "HaulMP查询")
 
 _SERVERS_RE = re.compile(r"^(?:HMP|HaulMP)\s*服务器\s*$", re.I)
 _LOCATE_RE = re.compile(r"^(?:HMP|HaulMP)\s*定位\s*[:：]?\s*\+?\s*(.*?)\s*$", re.I)
-_MENU_RE = re.compile(r"^(?:(?:HMP|HaulMP)\s*)?(?:菜单|菜單|帮助|幫助|指令)\s*$", re.I)
+_MENU_RE = re.compile(r"^HMP\s*菜单\s*$", re.I)
 
 
 @dataclass(frozen=True)
@@ -59,9 +59,9 @@ COMMANDS: tuple[CommandSpec, ...] = (
     CommandSpec(
         "menu",
         "指令菜单",
-        "菜单",
+        "HMP菜单",
         "查看所有可用指令",
-        "菜单",
+        "HMP菜单",
         pattern=_MENU_RE,
     ),
 )

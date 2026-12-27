@@ -75,11 +75,10 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(parse_command("HMP定位"), ("locate", ""))
 
     def test_menu_command(self):
-        for text in ("菜单", "菜单 ", "HMP菜单", "HaulMP菜单", "HMP帮助", "帮助", "指令"):
+        for text in ("HMP菜单", "HMP菜单 ", "hmp菜单", "HMP 菜单"):
             self.assertEqual(parse_command(text), ("menu", ""), text)
-        self.assertEqual(parse_command("HMP 帮助"), ("menu", ""))
-        self.assertIsNone(parse_command("菜单列表"))
-        self.assertIsNone(parse_command("今天菜单"))
+        for text in ("菜单", "HMP菜单列表", "HaulMP菜单", "HMP帮助", "帮助", "指令"):
+            self.assertIsNone(parse_command(text), text)
 
     def test_partial_or_other_commands_ignored(self):
         self.assertIsNone(parse_command("今天HMP服务器"))

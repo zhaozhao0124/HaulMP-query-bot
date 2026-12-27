@@ -1,6 +1,6 @@
 [project]
 name = "haulmp-query"
-version = "2.3.0"
+version = "2.3.1"
 description = "HaulMP QQ query bot for SnowLuma (OneBot v11)"
 readme = "README.md"
 requires-python = ">=3.10"
