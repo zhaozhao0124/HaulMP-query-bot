@@ -98,6 +98,21 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("合计：1,790 人在线", text)
         self.assertFalse(any(seg["type"] == "image" for seg in message))
 
+    async def test_menu_command_returns_all_commands(self):
+        await self.bot.on_event(self._event("菜单"))
+        self.assertEqual(len(self.sent), 1)
+        _, message = self.sent[0]
+        text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")
+        for name in ("HMP查询", "HMP服务器", "HMP定位", "菜单"):
+            self.assertIn(name, text)
+        self.assertIn("无需 @ 机器人", text)
+        self.assertFalse(any(seg["type"] == "image" for seg in message))
+        await self.bot.on_event(self._event("HMP菜单"))
+        self.assertEqual(len(self.sent), 2)
+        _, message = self.sent[1]
+        text = "\n".join(seg["data"]["text"] for seg in message if seg["type"] == "text")
+        self.assertIn("HaulMP 查询机器人 · 指令菜单", text)
+
     async def test_locate_command_sends_text_and_map_image(self):
         async def fake_profile(key, **kwargs):
             return HaulMpProfile(

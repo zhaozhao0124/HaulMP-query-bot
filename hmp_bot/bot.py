@@ -12,6 +12,7 @@ import logging
 import time
 from datetime import datetime
 
+from .commands import render_menu, render_usage
 from .config import Config
 from .locations import location_zh
 from .map_render import MapRenderError, render_player_map
@@ -24,7 +25,7 @@ from .timeutil import tzinfo
 
 log = logging.getLogger(__name__)
 
-USAGE = "用法：\nHMP查询 kyyz\nHMP服务器\nHMP定位 kyyz"
+USAGE = render_usage()
 
 
 class HmpBot:
@@ -36,6 +37,8 @@ class HmpBot:
         self._cooldown: dict[tuple[str, str], float] = {}
         self._semaphore = asyncio.Semaphore(3)
         self._self_id = cfg.bot_qq
+        self.usage_text = render_usage(cfg.trigger_words)
+        self.menu_text = render_menu(cfg.trigger_words)
 
     async def run(self) -> None:
         workers = [
@@ -120,8 +123,11 @@ class HmpBot:
         command = parse_command(text)
         if command:
             kind, argument = command
+            if kind == "menu":
+                await self._handle_menu(event)
+                return
             if kind == "locate" and not argument:
-                await self._send_text(event, USAGE)
+                await self._send_text(event, self.usage_text)
                 return
             if not self._take_cooldown(event):
                 return
@@ -137,7 +143,7 @@ class HmpBot:
             # A bare trigger without a key gets a short usage hint.
             lowered = text.casefold()
             if any(word.casefold() == lowered for word in self.cfg.trigger_words):
-                await self._send_text(event, USAGE)
+                await self._send_text(event, self.usage_text)
             return
         if not self._take_cooldown(event):
             return
@@ -157,6 +163,9 @@ class HmpBot:
 
         log.info("HaulMP 查询 %s 完成，耗时 %.2fs", key, time.monotonic() - started)
         await self._send_text(event, render_text(profile, self.cfg.timezone))
+
+    async def _handle_menu(self, event: MessageEvent) -> None:
+        await self._send_text(event, self.menu_text)
 
     async def _handle_servers(self, event: MessageEvent) -> None:
         try:
