@@ -20,7 +20,7 @@
 
 ## 健康检查
 
-机器人进程启动时会额外监听本地健康检查地址（默认 `http://127.0.0.1:8090/health`，可在 `.env` 用 `HEALTH_ENABLED` / `HEALTH_HOST` / `HEALTH_PORT` 调整）：
+机器人进程启动时会额外监听本地健康检查地址（可在 `.env` 用 `HEALTH_ENABLED` / `HEALTH_HOST` / `HEALTH_PORT` 调整）：
 
 - OneBot 已连接：HTTP 200，`ok:true`，并返回 `onebot_connected`、版本、运行时间和最近事件时间；
 - OneBot 未连接：HTTP 503，`ok:false`。
